@@ -27,6 +27,17 @@ func (b *SliceStore) Init() error {
 func (b *SliceStore) Close() {}
 
 func (b *SliceStore) QueryEvents(filter nostr.Filter, maxLimit int) iter.Seq[nostr.Event] {
+	// Snapshot under the lock so a concurrent SaveEvent's in-place
+	// copy() can't tear a half-written element under our range. We
+	// can't simply hold the lock across yield: ReplaceEvent calls us
+	// while already locked, and callers may re-enter the store too.
+	b.Lock()
+	matches := slices.Collect(b.query(filter, maxLimit))
+	b.Unlock()
+	return slices.Values(matches)
+}
+
+func (b *SliceStore) query(filter nostr.Filter, maxLimit int) iter.Seq[nostr.Event] {
 	return func(yield func(nostr.Event) bool) {
 		if tlimit := filter.GetTheoreticalLimit(); tlimit == 0 {
 			return
@@ -66,6 +77,8 @@ func (b *SliceStore) QueryEvents(filter nostr.Filter, maxLimit int) iter.Seq[nos
 }
 
 func (b *SliceStore) CountEvents(filter nostr.Filter) (uint32, error) {
+	b.Lock()
+	defer b.Unlock()
 	var val uint32
 	for _, event := range b.internal {
 		if filter.Matches(event) {
@@ -132,7 +145,7 @@ func (b *SliceStore) ReplaceEvent(evt nostr.Event) (deleted []nostr.Event, err e
 	}
 
 	shouldStore := true
-	for previous := range b.QueryEvents(filter, 1) {
+	for previous := range b.query(filter, 1) {
 		if nostr.IsOlder(previous, evt) {
 			if err := b.delete(previous.ID); err != nil {
 				return nil, fmt.Errorf("failed to delete event for replacing: %w", err)
