@@ -89,10 +89,22 @@ func (sub *Subscription) dispatchEvent(evt Event) {
 		sub.mu.Lock()
 		defer sub.mu.Unlock()
 		if sub.live.Load() {
-			select {
-			case sub.Events <- evt:
-			case <-sub.Context.Done():
-			case <-sub.eoseTimedOut:
+			if isStored {
+				// stored events may abort on eoseTimedOut so storedwg.Wait()
+				// can't deadlock when the consumer stops reading at EOSE
+				select {
+				case sub.Events <- evt:
+				case <-sub.Context.Done():
+				case <-sub.eoseTimedOut:
+				}
+			} else {
+				// live events must NOT select on eoseTimedOut: that channel
+				// stays closed forever after the EOSE deadline, so including
+				// it here would make the select drop most post-EOSE events
+				select {
+				case sub.Events <- evt:
+				case <-sub.Context.Done():
+				}
 			}
 		}
 		if isStored {
