@@ -472,10 +472,11 @@ func (pool *Pool) subMany(
 		}
 	}()
 
+	nurls := make([]string, len(urls))
 	for i, url := range urls {
 		url = NormalizeURL(url)
-		urls[i] = url
-		if idx := slices.Index(urls, url); idx != i {
+		nurls[i] = url
+		if idx := slices.Index(nurls[:i], url); idx != -1 {
 			// skip duplicate relays in the list
 			eoseWg.Done()
 			pendingWg.Done()
