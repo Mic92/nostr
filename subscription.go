@@ -86,22 +86,17 @@ func (sub *Subscription) dispatchEvent(evt Event) {
 	}
 
 	go func() {
+		sub.mu.Lock()
+		defer sub.mu.Unlock()
+		if sub.live.Load() {
+			select {
+			case sub.Events <- evt:
+			case <-sub.Context.Done():
+			case <-sub.eoseTimedOut:
+			}
+		}
 		if isStored {
-			if sub.live.Load() {
-				select {
-				case sub.Events <- evt:
-				case <-sub.Context.Done():
-				case <-sub.eoseTimedOut:
-				}
-			}
 			sub.storedwg.Done()
-		} else {
-			if sub.live.Load() {
-				select {
-				case sub.Events <- evt:
-				case <-sub.Context.Done():
-				}
-			}
 		}
 	}()
 }
