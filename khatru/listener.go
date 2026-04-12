@@ -284,12 +284,22 @@ func (rl *Relay) removeClientAndListeners(ws *WebSocket) {
 
 // returns how many listeners were notified
 func (rl *Relay) notifyListeners(event nostr.Event, skipPrevent bool) int {
-	count := 0
-listenersloop:
+	// dispatcher.byAuthor/byKind are plain maps mutated under
+	// clientsMutex by add/removeListener; candidates() reads them, so
+	// it must hold the same lock. Snapshot first so we don't hold the
+	// mutex over WriteJSON.
+	rl.clientsMutex.Lock()
+	subs := make([]subscription, 0, 8)
 	for sub := range rl.dispatcher.candidates(event) {
+		subs = append(subs, sub)
+	}
+	rl.clientsMutex.Unlock()
+
+	count := 0
+	for _, sub := range subs {
 		if !skipPrevent && nil != rl.PreventBroadcast {
 			if rl.PreventBroadcast(sub.ws, sub.filter, event) {
-				continue listenersloop
+				continue
 			}
 		}
 		sub.ws.WriteJSON(nostr.EventEnvelope{SubscriptionID: &sub.id, Event: event})
